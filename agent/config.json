@@ -1,0 +1,12 @@
+{
+  "host": "0.0.0.0",
+  "port": 9101,
+  "collection_interval": 5.0,
+  "proc_path": "/proc",
+  "sys_path": "/sys",
+  "root_path": "/",
+  "log_level": "INFO",
+  "log_file": "/var/log/infrawatch/agent.log",
+  "alert_log_file": "/var/log/infrawatch/alerts.log",
+  "top_processes": 10
+}

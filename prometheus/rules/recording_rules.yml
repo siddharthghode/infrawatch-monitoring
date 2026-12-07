@@ -1,0 +1,36 @@
+groups:
+  - name: infrawatch_node_recording_rules
+    interval: 15s
+    rules:
+      - record: instance:node_cpu_utilization:percent
+        expr: 100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[1m])) * 100)
+
+      - record: instance:node_memory_utilization:percent
+        expr: (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) * 100
+
+      - record: instance:node_filesystem_utilization:percent
+        expr: (1 - (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs|proc|sysfs|devtmpfs"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay|squashfs|proc|sysfs|devtmpfs"})) * 100
+
+      - record: instance:node_disk_io_read_bytes:rate1m
+        expr: sum by (instance) (rate(node_disk_read_bytes_total[1m]))
+
+      - record: instance:node_disk_io_write_bytes:rate1m
+        expr: sum by (instance) (rate(node_disk_written_bytes_total[1m]))
+
+      - record: instance:node_network_receive_bytes:rate1m
+        expr: sum by (instance) (rate(node_network_receive_bytes_total{device!="lo"}[1m]))
+
+      - record: instance:node_network_transmit_bytes:rate1m
+        expr: sum by (instance) (rate(node_network_transmit_bytes_total{device!="lo"}[1m]))
+
+  - name: infrawatch_agent_recording_rules
+    interval: 15s
+    rules:
+      - record: host:infrawatch_cpu_utilization:avg1m
+        expr: avg_over_time(infrawatch_cpu_utilization_percent{mode="total"}[1m])
+
+      - record: host:infrawatch_memory_utilization:avg1m
+        expr: avg_over_time(infrawatch_memory_utilization_percent[1m])
+
+      - record: host:infrawatch_network_throughput_bytes_per_sec:sum
+        expr: sum by (host) (infrawatch_network_receive_bytes_per_second{interface!="lo"} + infrawatch_network_transmit_bytes_per_second{interface!="lo"})
