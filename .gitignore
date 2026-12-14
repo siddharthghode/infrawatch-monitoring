@@ -32,6 +32,7 @@ ansible/inventory/*.ini
 *.env
 docker/.env
 config/.env
+config/.previous_image
 !.env.example
 !docker/.env.example
 
