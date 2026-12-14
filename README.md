@@ -556,13 +556,13 @@ ansible-playbook -i inventory/hosts.ini playbook.yml
 Run only a subset of roles/tasks using `--tags`:
 
 ```bash
-# Base utilities, Git, Python 3, pip, and /opt/infrawatch
+# Base utilities, Git, Python 3, pip, and ~/infrawatch-monitoring
 ansible-playbook -i inventory/hosts.ini playbook.yml --tags common
 
 # Official Docker APT repo, Docker Engine, Compose plugin, and docker group
 ansible-playbook -i inventory/hosts.ini playbook.yml --tags docker
 
-# Deployment directories (/opt/infrawatch/{app,config,logs})
+# Deployment directories (~/infrawatch-monitoring/{app,docker,config,logs})
 ansible-playbook -i inventory/hosts.ini playbook.yml --tags deployment
 
 # Post-configuration verification checks only
@@ -665,20 +665,20 @@ ansible-playbook -i inventory/hosts.ini playbook.yml --tags deployment,verify
 ```
 
 ### Step 2: Create production `.env` securely on EC2 (one-time, never committed)
-SSH into EC2 and create `/opt/infrawatch/config/.env` (`chmod 600`), then re-run `--tags deployment` (or symlink) so `/opt/infrawatch/docker/.env` links to `/opt/infrawatch/config/.env`:
+SSH into EC2 and create `~/infrawatch-monitoring/config/.env` (`chmod 600`), then re-run `--tags deployment` (or symlink) so `~/infrawatch-monitoring/docker/.env` links to `~/infrawatch-monitoring/config/.env`:
 
 ```bash
 ssh -i /path/to/your-key.pem ubuntu@<EC2_PUBLIC_IP>
-cp /opt/infrawatch/docker/.env.example /opt/infrawatch/config/.env
-chmod 600 /opt/infrawatch/config/.env
-# Edit /opt/infrawatch/config/.env: set BASE_URL=http://<EC2_PUBLIC_IP>:8000, strong POSTGRES_PASSWORD, and matching DATABASE_URL
-ln -sf /opt/infrawatch/config/.env /opt/infrawatch/docker/.env
+cp ~/infrawatch-monitoring/docker/.env.example ~/infrawatch-monitoring/config/.env
+chmod 600 ~/infrawatch-monitoring/config/.env
+# Edit ~/infrawatch-monitoring/config/.env: set BASE_URL=http://<EC2_PUBLIC_IP>:8000, strong POSTGRES_PASSWORD, and matching DATABASE_URL
+ln -sf ~/infrawatch-monitoring/config/.env ~/infrawatch-monitoring/docker/.env
 ```
 
 ### Step 3: Manage the Stack on EC2 (Docker Compose v2)
 
 ```bash
-cd /opt/infrawatch/docker
+cd ~/infrawatch-monitoring/docker
 
 # 1. Build images
 docker compose build

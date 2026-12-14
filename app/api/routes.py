@@ -1,9 +1,10 @@
 """FastAPI REST endpoints for InfraWatch URL Shortener."""
 
 import logging
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -31,6 +32,25 @@ from app.services.url_service import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+INDEX_HTML_PATH = Path(__file__).resolve().parent.parent / "static" / "index.html"
+
+
+@router.get(
+    "/",
+    include_in_schema=False,
+)
+def home_ui() -> FileResponse:
+    """Serve the InfraWatch URL shortener web UI."""
+    return FileResponse(INDEX_HTML_PATH, media_type="text/html")
+
+
+@router.get(
+    "/favicon.ico",
+    include_in_schema=False,
+)
+def favicon() -> Response:
+    """Return 204 so browser favicon requests do not trigger short-code lookups."""
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get(

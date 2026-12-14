@@ -2,11 +2,11 @@
 infrawatch_user: ubuntu
 infrawatch_group: ubuntu
 
-infrawatch_base_dir: /opt/infrawatch
-infrawatch_app_dir: /opt/infrawatch/app
-infrawatch_docker_dir: /opt/infrawatch/docker
-infrawatch_config_dir: /opt/infrawatch/config
-infrawatch_logs_dir: /opt/infrawatch/logs
+infrawatch_base_dir: /home/ubuntu/infrawatch-monitoring
+infrawatch_app_dir: /home/ubuntu/infrawatch-monitoring/app
+infrawatch_docker_dir: /home/ubuntu/infrawatch-monitoring/docker
+infrawatch_config_dir: /home/ubuntu/infrawatch-monitoring/config
+infrawatch_logs_dir: /home/ubuntu/infrawatch-monitoring/logs
 
 common_packages:
   - git

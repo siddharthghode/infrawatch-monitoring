@@ -13,7 +13,9 @@ from app.database.models import ShortenedURL
 logger = logging.getLogger(__name__)
 
 CODE_ALPHABET = string.ascii_letters + string.digits
-RESERVED_CODES = frozenset({"health", "metrics", "docs", "redoc", "openapi.json", "api"})
+RESERVED_CODES = frozenset(
+    {"health", "metrics", "docs", "redoc", "openapi.json", "api", "favicon.ico"}
+)
 
 
 class ShortCodeGenerationError(Exception):

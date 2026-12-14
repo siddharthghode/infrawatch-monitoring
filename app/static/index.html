@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>InfraWatch · URL Shortener</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --surface: #121a2f;
+      --surface-alt: #18233e;
+      --border: #263456;
+      --text: #eef2ff;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --ok: #22c55e;
+      --err: #ef4444;
+      --radius: 12px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: radial-gradient(circle at top, #15203b 0%, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 2rem 1.25rem 4rem;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      margin-bottom: 2rem;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.6rem;
+      letter-spacing: -0.02em;
+    }
+
+    .brand p {
+      margin: 0.2rem 0 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    .header-meta {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.4rem 0.75rem;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      color: var(--muted);
+      text-decoration: none;
+    }
+
+    .pill:hover {
+      border-color: var(--accent);
+      color: var(--text);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+
+    .dot.ok {
+      background: var(--ok);
+      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+    }
+
+    .dot.err {
+      background: var(--err);
+      box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1.5rem;
+      margin-bottom: 1.5rem;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    }
+
+    .shorten-form {
+      display: flex;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .shorten-form input[type="url"] {
+      flex: 1 1 320px;
+      padding: 0.8rem 1rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.98rem;
+      outline: none;
+    }
+
+    .shorten-form input[type="url"]:focus {
+      border-color: var(--accent);
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 0.75rem 1.25rem;
+      font-size: 0.95rem;
+      font-weight: 600;
+      transition: background 0.15s ease, opacity 0.15s ease;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: #061224;
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 0.45rem 0.85rem;
+      font-size: 0.82rem;
+    }
+
+    .btn-secondary:hover:not(:disabled) {
+      border-color: var(--accent);
+    }
+
+    .btn-secondary:disabled {
+      opacity: 0.4;
+      cursor: not-allowed;
+    }
+
+    .feedback {
+      margin-top: 1rem;
+      padding: 0.9rem 1rem;
+      border-radius: 8px;
+      font-size: 0.92rem;
+      display: none;
+    }
+
+    .feedback.visible {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .feedback.success {
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(34, 197, 94, 0.35);
+    }
+
+    .feedback.error {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+
+    .short-result {
+      color: var(--accent);
+      font-weight: 600;
+      text-decoration: none;
+      word-break: break-all;
+    }
+
+    .short-result:hover {
+      text-decoration: underline;
+    }
+
+    .table-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      margin-bottom: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .table-header h2 {
+      margin: 0;
+      font-size: 1.15rem;
+    }
+
+    .table-wrap {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    th, td {
+      text-align: left;
+      padding: 0.75rem 0.6rem;
+      border-bottom: 1px solid var(--border);
+      vertical-align: middle;
+    }
+
+    th {
+      color: var(--muted);
+      font-weight: 600;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    td a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    td a:hover {
+      text-decoration: underline;
+    }
+
+    .original-url {
+      max-width: 340px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      display: inline-block;
+      color: var(--muted);
+    }
+
+    .clicks-badge {
+      display: inline-block;
+      min-width: 2rem;
+      text-align: center;
+      padding: 0.2rem 0.55rem;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+      font-weight: 600;
+    }
+
+    .pagination {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-top: 1rem;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+
+    .pagination-controls {
+      display: flex;
+      gap: 0.5rem;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 2rem 1rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <h1>InfraWatch</h1>
+        <p>Lightweight URL Shortener &amp; Monitoring Service</p>
+      </div>
+      <div class="header-meta">
+        <span id="health-pill" class="pill" title="PostgreSQL health status">
+          <span id="health-dot" class="dot"></span>
+          <span id="health-text">Checking health...</span>
+        </span>
+        <a class="pill" href="/docs" target="_blank" rel="noopener">API Docs</a>
+        <a class="pill" href="/metrics" target="_blank" rel="noopener">Metrics</a>
+      </div>
+    </header>
+
+    <section class="card">
+      <form id="shorten-form" class="shorten-form">
+        <input
+          id="url-input"
+          type="url"
+          name="original_url"
+          placeholder="https://example.com/some/very/long/path"
+          required
+          autocomplete="off"
+        />
+        <button id="submit-btn" class="btn-primary" type="submit">Shorten URL</button>
+      </form>
+      <div id="feedback-box" class="feedback" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card">
+      <div class="table-header">
+        <h2>Shortened URLs</h2>
+        <button id="refresh-btn" class="btn-secondary" type="button">Refresh</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Short Link</th>
+              <th>Original URL</th>
+              <th>Clicks</th>
+              <th>Created</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="urls-tbody">
+            <tr>
+              <td colspan="5" class="empty-state">Loading URLs...</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="pagination">
+        <span id="pagination-info">0 total</span>
+        <div class="pagination-controls">
+          <button id="prev-btn" class="btn-secondary" type="button" disabled>Previous</button>
+          <button id="next-btn" class="btn-secondary" type="button" disabled>Next</button>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PAGE_LIMIT = 10;
+    let currentOffset = 0;
+    let totalItems = 0;
+
+    const form = document.getElementById("shorten-form");
+    const urlInput = document.getElementById("url-input");
+    const submitBtn = document.getElementById("submit-btn");
+    const feedbackBox = document.getElementById("feedback-box");
+    const urlsTbody = document.getElementById("urls-tbody");
+    const paginationInfo = document.getElementById("pagination-info");
+    const prevBtn = document.getElementById("prev-btn");
+    const nextBtn = document.getElementById("next-btn");
+    const refreshBtn = document.getElementById("refresh-btn");
+    const healthDot = document.getElementById("health-dot");
+    const healthText = document.getElementById("health-text");
+
+    function copyText(text, buttonEl) {
+      if (!navigator.clipboard) {
+        return;
+      }
+      navigator.clipboard.writeText(text).then(() => {
+        const original = buttonEl.textContent;
+        buttonEl.textContent = "Copied!";
+        setTimeout(() => {
+          buttonEl.textContent = original;
+        }, 1500);
+      });
+    }
+
+    function showSuccess(data) {
+      const fullShortUrl = `${window.location.origin}${data.short_url}`;
+      feedbackBox.className = "feedback success visible";
+      feedbackBox.replaceChildren();
+
+      const textWrap = document.createElement("div");
+      const label = document.createElement("span");
+      label.textContent = "Short URL ready: ";
+
+      const link = document.createElement("a");
+      link.className = "short-result";
+      link.href = data.short_url;
+      link.target = "_blank";
+      link.rel = "noopener";
+      link.textContent = fullShortUrl;
+      link.addEventListener("click", () => {
+        setTimeout(() => loadUrls(), 500);
+      });
+
+      textWrap.appendChild(label);
+      textWrap.appendChild(link);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.type = "button";
+      copyBtn.className = "btn-secondary";
+      copyBtn.textContent = "Copy";
+      copyBtn.addEventListener("click", () => copyText(fullShortUrl, copyBtn));
+
+      feedbackBox.appendChild(textWrap);
+      feedbackBox.appendChild(copyBtn);
+    }
+
+    function showError(message) {
+      feedbackBox.className = "feedback error visible";
+      feedbackBox.textContent = message;
+    }
+
+    async function checkHealth() {
+      try {
+        const res = await fetch("/health");
+        const data = await res.json();
+        if (res.ok && data.status === "healthy") {
+          healthDot.className = "dot ok";
+          healthText.textContent = "Healthy · DB connected";
+        } else {
+          healthDot.className = "dot err";
+          healthText.textContent = "Unhealthy · DB disconnected";
+        }
+      } catch (_err) {
+        healthDot.className = "dot err";
+        healthText.textContent = "Health check unreachable";
+      }
+    }
+
+    function formatDate(isoString) {
+      const date = new Date(isoString);
+      if (Number.isNaN(date.getTime())) {
+        return isoString;
+      }
+      return date.toLocaleString();
+    }
+
+    async function loadUrls() {
+      try {
+        const res = await fetch(`/api/v1/urls?limit=${PAGE_LIMIT}&offset=${currentOffset}`);
+        if (!res.ok) {
+          throw new Error("Failed to load shortened URLs.");
+        }
+        const data = await res.json();
+        totalItems = data.total;
+        urlsTbody.replaceChildren();
+
+        if (data.items.length === 0) {
+          const row = document.createElement("tr");
+          const cell = document.createElement("td");
+          cell.colSpan = 5;
+          cell.className = "empty-state";
+          cell.textContent = "No shortened URLs yet. Create one above!";
+          row.appendChild(cell);
+          urlsTbody.appendChild(row);
+        } else {
+          for (const item of data.items) {
+            const fullShortUrl = `${window.location.origin}${item.short_url}`;
+            const row = document.createElement("tr");
+
+            const shortCell = document.createElement("td");
+            const shortLink = document.createElement("a");
+            shortLink.href = item.short_url;
+            shortLink.target = "_blank";
+            shortLink.rel = "noopener";
+            shortLink.textContent = item.short_url;
+            shortLink.addEventListener("click", () => {
+              setTimeout(() => loadUrls(), 500);
+            });
+            shortCell.appendChild(shortLink);
+
+            const origCell = document.createElement("td");
+            const origLink = document.createElement("a");
+            origLink.className = "original-url";
+            origLink.href = item.original_url;
+            origLink.target = "_blank";
+            origLink.rel = "noopener noreferrer";
+            origLink.title = item.original_url;
+            origLink.textContent = item.original_url;
+            origCell.appendChild(origLink);
+
+            const clicksCell = document.createElement("td");
+            const badge = document.createElement("span");
+            badge.className = "clicks-badge";
+            badge.textContent = String(item.click_count);
+            clicksCell.appendChild(badge);
+
+            const createdCell = document.createElement("td");
+            createdCell.textContent = formatDate(item.created_at);
+
+            const actionCell = document.createElement("td");
+            const copyBtn = document.createElement("button");
+            copyBtn.type = "button";
+            copyBtn.className = "btn-secondary";
+            copyBtn.textContent = "Copy";
+            copyBtn.addEventListener("click", () => copyText(fullShortUrl, copyBtn));
+            actionCell.appendChild(copyBtn);
+
+            row.appendChild(shortCell);
+            row.appendChild(origCell);
+            row.appendChild(clicksCell);
+            row.appendChild(createdCell);
+            row.appendChild(actionCell);
+            urlsTbody.appendChild(row);
+          }
+        }
+
+        const start = totalItems === 0 ? 0 : currentOffset + 1;
+        const end = Math.min(currentOffset + data.items.length, totalItems);
+        paginationInfo.textContent = `Showing ${start}-${end} of ${totalItems}`;
+        prevBtn.disabled = currentOffset === 0;
+        nextBtn.disabled = currentOffset + PAGE_LIMIT >= totalItems;
+      } catch (_err) {
+        urlsTbody.replaceChildren();
+        const row = document.createElement("tr");
+        const cell = document.createElement("td");
+        cell.colSpan = 5;
+        cell.className = "empty-state";
+        cell.textContent = "Unable to fetch URLs right now.";
+        row.appendChild(cell);
+        urlsTbody.appendChild(row);
+      }
+    }
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submitBtn.disabled = true;
+      feedbackBox.className = "feedback";
+
+      try {
+        const res = await fetch("/api/v1/urls", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ original_url: urlInput.value.trim() }),
+        });
+        const body = await res.json();
+        if (!res.ok) {
+          const detail = Array.isArray(body.detail)
+            ? body.detail.map((d) => d.msg).join("; ")
+            : body.detail || "Failed to shorten URL.";
+          showError(detail);
+          return;
+        }
+        urlInput.value = "";
+        currentOffset = 0;
+        showSuccess(body);
+        await loadUrls();
+      } catch (_err) {
+        showError("Network error while creating shortened URL.");
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    prevBtn.addEventListener("click", () => {
+      currentOffset = Math.max(0, currentOffset - PAGE_LIMIT);
+      loadUrls();
+    });
+
+    nextBtn.addEventListener("click", () => {
+      if (currentOffset + PAGE_LIMIT < totalItems) {
+        currentOffset += PAGE_LIMIT;
+        loadUrls();
+      }
+    });
+
+    refreshBtn.addEventListener("click", () => {
+      checkHealth();
+      loadUrls();
+    });
+
+    checkHealth();
+    loadUrls();
+  </script>
+</body>
+</html>
