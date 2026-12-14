@@ -28,7 +28,7 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile
-    image: infrawatch-api:latest
+    image: ${INFRAWATCH_IMAGE:-infrawatch-api:latest}
     container_name: infrawatch-api
     restart: unless-stopped
     env_file:

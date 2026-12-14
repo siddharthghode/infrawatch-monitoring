@@ -34,3 +34,6 @@ docker/.env
 config/.env
 !.env.example
 !docker/.env.example
+
+# Jenkins CI artifacts
+test-results/

@@ -11,7 +11,9 @@ __pycache__/
 !.env.example
 logs/
 tests/
+test-results/
 terraform/
 ansible/
+jenkins/
 README.md
 pytest.ini

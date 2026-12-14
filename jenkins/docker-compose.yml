@@ -1,0 +1,21 @@
+---
+services:
+  jenkins:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: infrawatch-jenkins:lts
+    container_name: infrawatch-jenkins
+    restart: unless-stopped
+    ports:
+      - "${JENKINS_HTTP_PORT:-8081}:8080"
+      - "50000:50000"
+    volumes:
+      - jenkins_home:/var/jenkins_home
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add:
+      - "${DOCKER_GID:?Set DOCKER_GID from 'stat -c %g /var/run/docker.sock'}"
+
+volumes:
+  jenkins_home:
+    driver: local

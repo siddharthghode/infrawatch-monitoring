@@ -732,3 +732,135 @@ curl -s http://localhost:8000/metrics | head -n 30
 - **API container `unhealthy` or `Connection refused` to DB:** Inspect `docker compose logs db` and `docker compose logs api`; confirm `POSTGRES_PASSWORD` in `docker/.env` matches the password in `DATABASE_URL` (and if you changed `POSTGRES_PASSWORD` after initial DB creation, PostgreSQL keeps the password from initial volume creation).
 - **Cannot reach `http://<EC2_PUBLIC_IP>:8000` from your browser:** By default `enable_api_public_access = false` in `terraform/terraform.tfvars`, restricting port `8000` to `allowed_ssh_cidr`. Verify from EC2 (`curl http://localhost:8000/health`) or update `allowed_ssh_cidr` / `enable_api_public_access` in Terraform when appropriate.
 - **Permission error on `docker compose` on EC2:** Ensure you started a new SSH session after Ansible added `ubuntu` to the `docker` group.
+
+---
+
+# Phase 5: Jenkins CI/CD Automation
+
+Phase 5 automates testing, container image building, registry publishing, EC2 deployment, health verification, and rollback using a declarative `Jenkinsfile` running on a local Dockerized Jenkins controller on Arch Linux.
+
+## 1. Jenkins CI/CD Architecture
+
+```text
+GitHub (main branch)
+   │
+   ▼  (Poll SCM / Webhook)
+Local Jenkins Controller on Arch Linux (jenkins/docker-compose.yml)
+   ├── 1. Checkout        ──▶ Clones repo, logs branch & short commit SHA
+   ├── 2. Test            ──▶ Ephemeral postgres:16-alpine + python:3.12-slim -> pytest + JUnit XML
+   ├── 3. Docker Build    ──▶ BuildKit builds <registry>/<user>/infrawatch:<sha> & :latest
+   ├── 4. Docker Push     ──▶ Authenticates via infrawatch-registry & pushes tags
+   ├── 5. Deploy (SSH)    ──▶ Connects to EC2 using infrawatch-ec2-ssh + pinned known_hosts
+   │                          Updates INFRAWATCH_IMAGE, pulls image, restarts ONLY api service
+   └── 6. Health Check    ──▶ Polls /health; on failure rolls back to .previous_image
+```
+
+> **Local Controller Note:** Because Jenkins runs on your local Arch Linux laptop, your laptop must be powered on, online, and able to reach GitHub, your container registry, and EC2 port `22` (via `allowed_ssh_cidr` in Terraform) for automated builds and deployments to execute.
+
+## 2. Installing & Running Jenkins on Arch Linux (Docker)
+
+1. Ensure Docker is running on Arch Linux:
+   ```bash
+   sudo systemctl enable --now docker
+   ```
+2. Build and start the Jenkins controller using `jenkins/docker-compose.yml` (uses persistent `jenkins_home` volume and defaults to port `8081` so it does not collide if port `8080` is in use):
+   ```bash
+   cd jenkins
+   export DOCKER_GID=$(stat -c '%g' /var/run/docker.sock)
+   docker compose up -d --build
+   ```
+3. Retrieve the initial administrator password:
+   ```bash
+   docker exec infrawatch-jenkins cat /var/jenkins_home/secrets/initialAdminPassword
+   ```
+4. Open `http://localhost:8081`, unlock Jenkins, and choose **Install suggested plugins**.
+5. Install additional required plugins (**Manage Jenkins → Plugins → Available plugins**):
+   - **Docker Pipeline** (`docker-workflow`)
+   - **SSH Agent** (`ssh-agent`)
+
+### Security Implications of Docker Socket Access
+Mounting `/var/run/docker.sock` gives the `infrawatch-jenkins` container (via `DOCKER_GID`) control over the host Docker daemon, which effectively grants root-equivalent privileges on the host machine. Keep Jenkins bound locally (`localhost:8081`), protect it with strong credentials, never commit secrets, and run untrusted builds only in isolated environments.
+
+## 3. Pinning EC2 SSH Host Key (`known_hosts`)
+
+The `Jenkinsfile` enforces `-o StrictHostKeyChecking=yes` against `/var/jenkins_home/.ssh/known_hosts` (it never disables host verification silently). Pin your EC2 host key once inside the persistent `jenkins_home` volume:
+
+```bash
+docker exec -u jenkins infrawatch-jenkins mkdir -p /var/jenkins_home/.ssh
+docker exec -u jenkins infrawatch-jenkins chmod 700 /var/jenkins_home/.ssh
+docker exec -u jenkins infrawatch-jenkins sh -c \
+  'ssh-keyscan -H <EC2_PUBLIC_IP> >> /var/jenkins_home/.ssh/known_hosts && chmod 600 /var/jenkins_home/.ssh/known_hosts'
+```
+
+## 4. Configuring Jenkins Credentials
+
+Navigate to **Manage Jenkins → Credentials → System → Global credentials → Add Credentials** and create these exact IDs:
+
+| Credential ID | Kind | Value / Notes |
+| --- | --- | --- |
+| `infrawatch-registry` | **Username with password** | Docker Hub username + access token (or GitHub username + PAT with `write:packages` for GHCR) |
+| `infrawatch-ec2-ssh` | **SSH Username with private key** | Username: `ubuntu`; Private Key: paste contents of your EC2 `.pem` file (never commit the key) |
+| `infrawatch-ec2-host` | **Secret text** | Your EC2 public IPv4 address (e.g., from `terraform output -raw ec2_public_ip`) |
+
+## 5. Registry Configuration (Docker Hub or GHCR)
+
+- **Docker Hub (default):** Leave `INFRAWATCH_REGISTRY` unset (`docker.io`). Images are tagged as `docker.io/<username>/infrawatch:<COMMIT_SHA>` and `:latest`.
+- **GitHub Container Registry (`ghcr.io`):** Set a global or job environment variable `INFRAWATCH_REGISTRY=ghcr.io` in Jenkins (**Manage Jenkins → System → Global properties → Environment variables**) and use your GitHub username + Personal Access Token (`write:packages`, `read:packages`) in `infrawatch-registry`.
+
+## 6. Creating the Pipeline Job & Connecting GitHub
+
+1. In Jenkins, click **New Item** → enter `infrawatch-pipeline` → select **Pipeline** → **OK**.
+2. Under **Triggers**:
+   - **Poll SCM** (works on a local laptop with no public IP): set schedule e.g. `H/5 * * * *` (checks GitHub every 5 minutes).
+   - **GitHub hook trigger for GITScm polling** (optional webhook): requires exposing local Jenkins port `8081` via a tunnel (e.g., `ngrok` or Cloudflare Tunnel) and adding `<tunnel-url>/github-webhook/` in GitHub **Settings → Webhooks** (`application/json`, `Just the push event`).
+3. Under **Pipeline**:
+   - **Definition:** `Pipeline script from SCM`
+   - **SCM:** `Git`
+   - **Repository URL:** `https://github.com/siddharthghode/infrawatch-monitoring.git`
+   - **Branch Specifier:** `*/main`
+   - **Script Path:** `Jenkinsfile`
+4. Click **Save**.
+
+## 7. Pipeline Stages Summary
+
+1. **Checkout:** Clones `main` and captures `GIT_COMMIT_SHORT` and `GIT_BRANCH_NAME`.
+2. **Test:** Spins up an isolated ephemeral `postgres:16-alpine` test container (`infrawatch_test`) and `python:3.12-slim` test runner on a temporary CI network, runs `pytest --junitxml=test-results/junit.xml`, cleans up CI containers, and publishes JUnit results. Production DB is never touched.
+3. **Docker Build:** Builds `docker/Dockerfile` with `DOCKER_BUILDKIT=1` and tags `<registry>/<user>/infrawatch:<COMMIT_SHA>` and `:latest`.
+4. **Docker Push:** Logs into the registry using `--password-stdin`, pushes both tags, and logs out.
+5. **Deploy:** SSHes to EC2 (`StrictHostKeyChecking=yes`), records the currently running image in `config/.previous_image`, updates `INFRAWATCH_IMAGE` in `config/.env`, pulls the prebuilt image, and runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --no-deps api` (restarting only `api` and keeping `db` and `postgres_data` intact).
+6. **Health Check & Auto-Rollback:** Polls `http://127.0.0.1:8000/health` and `docker inspect` health status. If unhealthy, automatically restores `config/.previous_image`, recreates `api`, verifies health, and fails the build.
+
+## 8. Documented Manual Verification Test
+
+Execute these steps manually once Jenkins is running and configured:
+
+1. Push a harmless change (e.g., a comment or README update) to `main` on GitHub.
+2. Trigger **Build Now** in Jenkins (or wait for Poll SCM / webhook).
+3. Verify **Checkout** prints the expected commit hash and branch.
+4. Verify **Test** passes all `pytest` cases and publishes the JUnit report.
+5. Verify **Docker Build** builds `<registry>/<user>/infrawatch:<COMMIT_SHA>`.
+6. Verify **Docker Push** pushes both `:<COMMIT_SHA>` and `:latest` to your registry.
+7. Verify **Deploy** pulls the new image on EC2 without running `docker build` on EC2.
+8. Verify **Health Check** succeeds against `http://127.0.0.1:8000/health` on EC2.
+9. Confirm existing URLs in PostgreSQL (`GET /api/v1/urls`) remain intact after deployment.
+
+## 9. Manual Rollback Instructions
+
+If you need to roll back manually on EC2:
+
+```bash
+ssh -i /path/to/your-key.pem ubuntu@<EC2_PUBLIC_IP>
+cd ~/infrawatch-monitoring/docker
+cat ../config/.previous_image
+# Update INFRAWATCH_IMAGE in ../config/.env to the previous image tag, then:
+docker compose -f docker-compose.yml -f docker-compose.prod.yml pull api
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --no-deps api
+curl -fsS http://127.0.0.1:8000/health
+```
+
+## 10. Troubleshooting
+
+- **`Pinned SSH host key not found in /var/jenkins_home/.ssh/known_hosts`:** Run the `ssh-keyscan` command in Section 3 for your EC2 IP.
+- **`Connection timed out` during Deploy stage:** Your laptop's CGNAT/public IP changed and is blocked by EC2 Security Group port `22`. Update `allowed_ssh_cidr` in `terraform/terraform.tfvars` and run `terraform apply`.
+- **`permission denied while trying to connect to the Docker daemon socket` inside Jenkins:** Verify `DOCKER_GID` matches `stat -c '%g' /var/run/docker.sock` on your Arch host and recreate the Jenkins container.
+- **Registry `denied: requested access to the resource is denied`:** Ensure `infrawatch-registry` uses a token with push/write scope and your Docker Hub repo or GHCR package namespace matches your lowercase username.

@@ -1,0 +1,7 @@
+---
+services:
+  api:
+    build: !reset null
+    image: >-
+      ${INFRAWATCH_IMAGE:?INFRAWATCH_IMAGE must be set for prod deployment}
+    pull_policy: always
