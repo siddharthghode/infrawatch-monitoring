@@ -1,0 +1,40 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+  external_labels:
+    environment: production
+    application: infrawatch
+
+rule_files:
+  - /etc/prometheus/rules/alerts.yml
+
+scrape_configs:
+  - job_name: "infrawatch-api"
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["api:8000"]
+        labels:
+          application: infrawatch
+          service: api
+          environment: production
+
+  - job_name: "node-exporter"
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["node-exporter:9100"]
+        labels:
+          application: infrawatch
+          service: node-exporter
+          environment: production
+
+  - job_name: "prometheus"
+    metrics_path: /metrics
+    scrape_interval: 15s
+    static_configs:
+      - targets: ["prometheus:9090"]
+        labels:
+          application: infrawatch
+          service: prometheus
+          environment: production

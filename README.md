@@ -864,3 +864,177 @@ curl -fsS http://127.0.0.1:8000/health
 - **`Connection timed out` during Deploy stage:** Your laptop's CGNAT/public IP changed and is blocked by EC2 Security Group port `22`. Update `allowed_ssh_cidr` in `terraform/terraform.tfvars` and run `terraform apply`.
 - **`permission denied while trying to connect to the Docker daemon socket` inside Jenkins:** Verify `DOCKER_GID` matches `stat -c '%g' /var/run/docker.sock` on your Arch host and recreate the Jenkins container.
 - **Registry `denied: requested access to the resource is denied`:** Ensure `infrawatch-registry` uses a token with push/write scope and your Docker Hub repo or GHCR package namespace matches your lowercase username.
+
+
+---
+
+# Phase 6: Prometheus, Grafana & Node Exporter Monitoring
+
+## 1. Monitoring Architecture
+
+Phase 6 adds an internal observability stack (`node-exporter`, `prometheus`, and `grafana`) inside [docker/docker-compose.yml](docker/docker-compose.yml) on the shared `infrawatch_net` bridge network:
+
+```text
+                    SSH Tunnel (localhost:3000 ──▶ EC2 127.0.0.1:3000)
+                                          │
+                                          ▼
+┌─────────────────────┐      ┌─────────────────────────┐      ┌───────────────────────────┐
+│  EC2 Host (/proc,   │      │    Grafana (:3000)      │      │   Prometheus (:9090)      │
+│  /sys, /)           │      │  Provisioned Dashboards │─────▶│  TSDB (prometheus_data)   │
+└──────────┬──────────┘      └─────────────────────────┘      │  Rules (alerts.yml)       │
+           │ ro mounts                                        └───────┬─────────────┬─────┘
+           ▼                                                          │ 15s scrape  │ 15s scrape
+┌─────────────────────┐                                               ▼             ▼
+│ Node Exporter       │◀──────────────────────────────────────────────┘             │
+│ (node-exporter:9100)│                                                             │
+└─────────────────────┘       ┌─────────────────────────┐                           │
+                              │  FastAPI App (api:8000) │◀──────────────────────────┘
+                              │  GET /metrics           │
+                              └───────────┬─────────────┘
+                                          │
+                                          ▼
+                              ┌─────────────────────────┐
+                              │  PostgreSQL (db:5432)   │
+                              └─────────────────────────┘
+```
+
+- **No monitoring ports are exposed to the internet:** `node-exporter` (`9100`) and `prometheus` (`9090`) have no host `ports:` mappings (Docker internal network only). `grafana` (`3000`) binds strictly to `127.0.0.1:3000` on EC2 and is reached over an SSH tunnel.
+- **CI/CD isolation:** [Jenkinsfile](Jenkinsfile) runs `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --no-deps api`, so application deployments update only `infrawatch-api` and never recreate or stop `prometheus`, `grafana`, `node-exporter`, or `db`.
+
+## 2. Prometheus Scrape Configuration
+
+Defined in [monitoring/prometheus/prometheus.yml](monitoring/prometheus/prometheus.yml) (`15s` global scrape and evaluation interval, `external_labels` `environment: production` and `application: infrawatch`):
+
+| Job Name | Target | Path | Interval | Purpose |
+| --- | --- | --- | --- | --- |
+| `infrawatch-api` | `api:8000` | `/metrics` | `15s` | FastAPI request, latency, and URL shortener metrics |
+| `node-exporter` | `node-exporter:9100` | `/metrics` | `15s` | EC2 host CPU, memory, disk, uptime, and network metrics |
+| `prometheus` | `prometheus:9090` | `/metrics` | `15s` | Prometheus self-monitoring and scrape health |
+
+All targets use Docker service DNS names on `infrawatch_net` rather than public IPs.
+
+## 3. Node Exporter Configuration, Permissions & Limitations
+
+`infrawatch-node-exporter` uses `prom/node-exporter:v1.8.2` without `privileged: true`, configured with:
+- `pid: host`
+- Read-only host mounts: `/proc:/host/proc:ro`, `/sys:/host/sys:ro`, `/:/host:ro,rslave`
+- Flags: `--path.procfs=/host/proc`, `--path.sysfs=/host/sys`, `--path.rootfs=/host`, and `--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)`
+
+**Host permissions & limitations:**
+- Mounting `/` read-only at `/host` with `--path.rootfs=/host` exposes the EC2 host's root filesystem (`mountpoint="/"` in `node_filesystem_*` metrics) rather than only the container's overlayfs.
+- Because `node-exporter` runs on the `infrawatch_net` Docker bridge (so Prometheus can resolve `node-exporter:9100` via Docker DNS without exposing port `9100` on the host network), Linux network namespace isolation causes `node_network_*` metrics to reflect the container's virtual `eth0` interface rather than the EC2 host's primary NIC (`ens5`). Host CPU, memory, load, uptime, and root disk usage all reflect the EC2 host directly.
+
+## 4. Grafana Provisioning & Dashboards
+
+Grafana (`grafana/grafana:11.4.0`) automatically provisions its data source and dashboards on startup (all mounted read-only):
+
+- **Data source:** [monitoring/grafana/provisioning/datasources/prometheus.yml](monitoring/grafana/provisioning/datasources/prometheus.yml) provisions `Prometheus` (`uid: prometheus`, `url: http://prometheus:9090`, `isDefault: true`).
+- **Dashboard provider:** [monitoring/grafana/provisioning/dashboards/dashboards.yml](monitoring/grafana/provisioning/dashboards/dashboards.yml) loads JSON dashboards from `/var/lib/grafana/dashboards` into the **InfraWatch** folder.
+
+Provisioned dashboards:
+
+1. **InfraWatch - Infrastructure** ([infrastructure.json](monitoring/grafana/dashboards/infrastructure.json)):
+   - CPU usage percentage (stat + time series)
+   - Memory usage percentage (stat + time series)
+   - Disk usage percentage for root `/` (stat + time series)
+   - System uptime
+   - Network received bytes (`rate`) and transmitted bytes (`rate`)
+2. **InfraWatch - Application** ([application.json](monitoring/grafana/dashboards/application.json)):
+   - Application availability (`up{job="infrawatch-api"}`)
+   - Total HTTP requests (`http_requests_total`)
+   - URL creation count (`urls_shortened_total`)
+   - URL redirect count (`url_redirects_total`)
+   - HTTP requests per second (`rate(http_requests_total[5m])` by `method`, `endpoint`)
+   - 4xx and 5xx response rates (`status=~"4.."`, `status=~"5.."`)
+   - Request latency p50, p95, and p99 (`http_request_duration_seconds_bucket`)
+   - URL creations & redirects per second by `status`
+3. **InfraWatch - Prometheus** ([prometheus.json](monitoring/grafana/dashboards/prometheus.json)):
+   - Scrape target status (`up`)
+   - Scrape duration (`scrape_duration_seconds`)
+   - Samples scraped per target (`scrape_samples_scraped`)
+
+## 5. PromQL Examples
+
+```promql
+# Application availability (1 = UP, 0 = DOWN)
+up{job="infrawatch-api"}
+
+# HTTP request rate by method and route template
+sum by (method, endpoint) (rate(http_requests_total[5m]))
+
+# HTTP 5xx error percentage (guarded against zero traffic)
+(sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m]))) * 100
+
+# p95 request latency in seconds
+histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m])))
+
+# Host CPU utilization %
+100 * (1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m])))
+
+# Host memory utilization %
+100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes))
+
+# EC2 root filesystem utilization %
+100 * (1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!~"rootfs|tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"rootfs|tmpfs|overlay|squashfs"}))
+```
+
+## 6. Alert Rules
+
+Defined in [monitoring/prometheus/rules/alerts.yml](monitoring/prometheus/rules/alerts.yml):
+
+| Alert | Severity | Condition | `for` |
+| --- | --- | --- | --- |
+| `ApplicationDown` | `critical` | `up{job="infrawatch-api"} == 0` | `1m` |
+| `NodeExporterDown` | `warning` | `up{job="node-exporter"} == 0` | `2m` |
+| `HighCPUUsage` | `warning` | Host CPU > 85% (5m avg) | `5m` |
+| `HighMemoryUsage` | `warning` | Host memory used > 85% | `5m` |
+| `HighDiskUsage` | `warning` | Root `/` disk used > 85% | `5m` |
+| `HighHTTP5xxRate` | `critical` | 5xx > 5% of total traffic AND ≥ 3 errors in 5m | `2m` |
+
+> **Alert delivery note:** Alertmanager / external notification receivers (Slack, email, PagerDuty, etc.) are not configured. Prometheus evaluates all rules continuously and exposes `pending` / `firing` states via its UI and API, but external notifications will not be sent until an Alertmanager instance and receiver are added.
+
+**Viewing alerts in Prometheus:**
+- Via CLI on EC2:
+  ```bash
+  docker exec infrawatch-prometheus wget -qO- http://127.0.0.1:9090/api/v1/alerts
+  docker exec infrawatch-prometheus wget -qO- http://127.0.0.1:9090/api/v1/rules
+  ```
+- Or inside Grafana (over the SSH tunnel), open **Alerting / Explore** against the `Prometheus` data source and query `ALERTS`.
+
+## 7. Accessing Grafana Securely (SSH Tunnel) & Credentials
+
+1. Ensure `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` are set in `~/infrawatch-monitoring/config/.env` on EC2 (or `docker/.env` locally) — see [docker/.env.example](docker/.env.example). Anonymous access (`GF_AUTH_ANONYMOUS_ENABLED=false`) and self-registration (`GF_USERS_ALLOW_SIGN_UP=false`) are disabled.
+2. Start the monitoring stack on EC2:
+   ```bash
+   cd ~/infrawatch-monitoring/docker
+   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d node-exporter prometheus grafana
+   ```
+3. Open an SSH tunnel from your local machine:
+   ```bash
+   ssh -i /path/to/key.pem -N -L 3000:127.0.0.1:3000 ubuntu@<EC2_PUBLIC_IP>
+   ```
+4. Open `http://localhost:3000` in your browser and sign in with `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD`.
+
+## 8. Persistent Volumes & Retention
+
+`docker/docker-compose.yml` uses named Docker volumes for all stateful services:
+- `postgres_data`: PostgreSQL database state.
+- `prometheus_data`: Prometheus TSDB blocks, bounded by `--storage.tsdb.retention.time=15d` and `--storage.tsdb.retention.size=2GB`.
+- `grafana_data`: Grafana SQLite DB, user preferences, and session state.
+
+Never run `docker compose down -v`, as `-v` deletes all named volumes including PostgreSQL and monitoring history.
+
+## 9. Resource Consumption Considerations (`t3.small`)
+
+On an AWS `t3.small` instance (2 vCPU, ~2 GiB RAM, 20 GiB EBS root volume):
+- Prometheus (`15d` / `2GB` retention cap) with 3 scrape targets at `15s` interval typically consumes ~150–300 MiB RAM and well under 500 MiB disk.
+- Grafana consumes ~100–200 MiB RAM.
+- Node Exporter consumes ~15–30 MiB RAM.
+- Keeping Prometheus TSDB capped at `--storage.tsdb.retention.size=2GB` prevents metrics history from filling the 20 GiB EBS root volume.
+
+## 10. Monitoring Troubleshooting
+
+- **Target shows `DOWN` in Prometheus:** Verify all containers share `docker_infrawatch_net` (`docker network inspect docker_infrawatch_net`) and check `docker logs infrawatch-prometheus` or `docker logs infrawatch-node-exporter`.
+- **`GF_SECURITY_ADMIN_PASSWORD must be set in .env` error:** Add `GF_SECURITY_ADMIN_USER` and `GF_SECURITY_ADMIN_PASSWORD` to `~/infrawatch-monitoring/config/.env` (and verify symlink `docker/.env -> ../config/.env`).
+- **Dashboards missing in Grafana:** Confirm `monitoring/grafana/provisioning` and `monitoring/grafana/dashboards` are mounted into `infrawatch-grafana` and check `docker logs infrawatch-grafana | grep -i provisioning`.
+- **Alert rule edits not active:** Validate with `docker exec infrawatch-prometheus promtool check rules /etc/prometheus/rules/alerts.yml` and reload via `docker exec infrawatch-prometheus wget --post-data='' -qO- http://127.0.0.1:9090/-/reload`.

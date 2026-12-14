@@ -1,0 +1,75 @@
+groups:
+  - name: infrawatch-availability
+    interval: 15s
+    rules:
+      - alert: ApplicationDown
+        expr: up{job="infrawatch-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "InfraWatch FastAPI application is down"
+          description: "Prometheus cannot scrape {{ $labels.instance }} (job {{ $labels.job }}) for more than 1 minute."
+
+      - alert: NodeExporterDown
+        expr: up{job="node-exporter"} == 0
+        for: 2m
+        labels:
+          severity: warning
+          service: node-exporter
+        annotations:
+          summary: "Node Exporter target is down"
+          description: "Prometheus cannot scrape host metrics from {{ $labels.instance }} for more than 2 minutes."
+
+  - name: infrawatch-infrastructure
+    interval: 30s
+    rules:
+      - alert: HighCPUUsage
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m]))) > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: host
+        annotations:
+          summary: "High host CPU utilization ({{ $value | printf \"%.1f\" }}%)"
+          description: "CPU utilization on {{ $labels.instance }} has exceeded 85% for 5 minutes."
+
+      - alert: HighMemoryUsage
+        expr: 100 * (1 - (node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes)) > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: host
+        annotations:
+          summary: "High host memory utilization ({{ $value | printf \"%.1f\" }}%)"
+          description: "Available memory on {{ $labels.instance }} has been below 15% (>85% used) for 5 minutes."
+
+      - alert: HighDiskUsage
+        expr: 100 * (1 - (node_filesystem_avail_bytes{mountpoint="/",fstype!~"rootfs|tmpfs|overlay|squashfs"} / node_filesystem_size_bytes{mountpoint="/",fstype!~"rootfs|tmpfs|overlay|squashfs"})) > 85
+        for: 5m
+        labels:
+          severity: warning
+          service: host
+        annotations:
+          summary: "High root disk utilization ({{ $value | printf \"%.1f\" }}%)"
+          description: "Root filesystem usage on {{ $labels.instance }} has exceeded 85% for 5 minutes."
+
+  - name: infrawatch-application
+    interval: 15s
+    rules:
+      - alert: HighHTTP5xxRate
+        expr: |
+          (
+            sum(rate(http_requests_total{status=~"5.."}[5m]))
+            /
+            sum(rate(http_requests_total[5m]))
+          ) * 100 > 5
+          and sum(increase(http_requests_total{status=~"5.."}[5m])) >= 3
+        for: 2m
+        labels:
+          severity: critical
+          service: api
+        annotations:
+          summary: "High HTTP 5xx error rate ({{ $value | printf \"%.1f\" }}%)"
+          description: "FastAPI HTTP 5xx responses exceed 5% of total traffic (with at least 3 errors in 5m) for 2 minutes."
