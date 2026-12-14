@@ -49,6 +49,7 @@
       loop:
         - "{{ infrawatch_base_dir }}"
         - "{{ infrawatch_app_dir }}"
+        - "{{ infrawatch_docker_dir }}"
         - "{{ infrawatch_config_dir }}"
         - "{{ infrawatch_logs_dir }}"
       register: dir_stats

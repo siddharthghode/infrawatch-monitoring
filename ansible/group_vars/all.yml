@@ -4,6 +4,7 @@ infrawatch_group: ubuntu
 
 infrawatch_base_dir: /opt/infrawatch
 infrawatch_app_dir: /opt/infrawatch/app
+infrawatch_docker_dir: /opt/infrawatch/docker
 infrawatch_config_dir: /opt/infrawatch/config
 infrawatch_logs_dir: /opt/infrawatch/logs
 

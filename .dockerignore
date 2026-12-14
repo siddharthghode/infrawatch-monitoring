@@ -1,0 +1,17 @@
+.git/
+.github/
+.venv/
+venv/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+.env
+*.env
+!docker/.env.example
+!.env.example
+logs/
+tests/
+terraform/
+ansible/
+README.md
+pytest.ini

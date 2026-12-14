@@ -27,3 +27,10 @@ override.tf.json
 ansible/inventory/hosts.ini
 ansible/inventory/*.ini
 !ansible/inventory/*.example
+
+# Docker deployment env files
+*.env
+docker/.env
+config/.env
+!.env.example
+!docker/.env.example

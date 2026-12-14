@@ -590,3 +590,145 @@ All tasks in `common`, `docker`, and `deployment` are **idempotent**: running `a
 - **`Connection timed out` on port 22:** Check your current public IP (`curl -s https://checkip.amazonaws.com`) against `allowed_ssh_cidr` in `terraform/terraform.tfvars`. If you are on a CGNAT/dynamic ISP (where IP rotates per connection), widen `allowed_ssh_cidr` to your `/24` range and run `terraform apply`.
 - **`UNPROTECTED PRIVATE KEY FILE` or `Permission denied`:** Run `chmod 400 /path/to/your-key.pem` and verify you passed the exact key matching `key_name` in `terraform/terraform.tfvars`.
 - **`Permission denied while trying to connect to the Docker daemon socket`:** Log out and open a fresh SSH session so the `docker` group membership takes effect.
+
+---
+
+# Phase 4: Docker Containerization and Deployment
+
+Phase 4 containerizes the FastAPI application and PostgreSQL 16 database using Docker and Docker Compose v2, and deploys them onto the EC2 instance prepared in Phases 2 and 3.
+
+## 1. Docker Architecture
+
+```text
+Host / EC2 (Port 8000 -> Security Group controlled)
+   │
+   ▼
+Docker Bridge Network (infrawatch_net)
+   ├── infrawatch-api (python:3.12-slim, non-root appuser, port 8000)
+   │      ├── Connects via hostname: db:5432
+   │      ├── Healthcheck: GET http://127.0.0.1:8000/health
+   │      └── Startup: uvicorn app.main:app (SIGTERM-safe PID 1)
+   │
+   └── infrawatch-db (postgres:16-alpine, internal port 5432 only — NOT published)
+          ├── Healthcheck: pg_isready
+          └── Persistent Volume: postgres_data -> /var/lib/postgresql/data
+```
+
+## 2. Dockerfile Explanation (`docker/Dockerfile`)
+
+- **Multi-stage build:** Uses `python:3.12-slim` for both `builder` (installs `requirements.txt` into `/install`) and `runtime` (copies installed packages and `app/` only), minimizing image size and build cache invalidation.
+- **Non-root execution:** Runs as dedicated `appuser` (`uid=10001`).
+- **Minimal footprint:** No extra system packages (`curl`, compilers) installed; the `HEALTHCHECK` uses Python's standard-library `urllib.request`.
+- **Graceful shutdown:** Exec-form `CMD ["uvicorn", ...]` receives `SIGTERM` directly on `docker stop` so FastAPI closes the SQLAlchemy connection pool cleanly.
+- **Build hygiene:** `.dockerignore` excludes `.env`, `.git`, `.venv`, `tests/`, `terraform/`, and `ansible/` from the build context.
+
+## 3. Compose Services & Persistence (`docker/docker-compose.yml`)
+
+- **`db` (`infrawatch-db`):** `postgres:16-alpine` storing data in the named volume `postgres_data`. Port `5432` is **not** published on the host—only containers on `infrawatch_net` can reach `db:5432`.
+- **`api` (`infrawatch-api`):** Builds from `..` using `docker/Dockerfile`, loads environment settings from `docker/.env`, publishes `8000:8000`, and waits for `db` (`condition: service_healthy`) before starting.
+- **Database initialization:** FastAPI `lifespan` runs `init_db()` (`Base.metadata.create_all`, `checkfirst=True`), creating tables only if missing without touching existing data. You can also run explicit non-destructive initialization via:
+  ```bash
+  docker compose exec api python -m app.database.init_db
+  ```
+- **Persistent volumes:** Never run `docker compose down -v` during normal deployments—`-v` deletes the `postgres_data` volume and erases stored URLs.
+
+## 4. Environment Setup & Secure Password Generation
+
+Generate a strong database password and URL-encode it when constructing `DATABASE_URL` (especially if using special characters):
+
+```bash
+# Generate a strong random password (URL-safe alphanumeric)
+python3 -c "import secrets, string; alphabet = string.ascii_letters + string.digits; print(''.join(secrets.choice(alphabet) for _ in range(32)))"
+
+# Or if using arbitrary symbols, URL-encode for DATABASE_URL:
+python3 -c "import urllib.parse, getpass; pw = getpass.getpass('DB Password: '); print(urllib.parse.quote_plus(pw))"
+```
+
+## 5. Local Docker Deployment
+
+```bash
+cd docker
+cp .env.example .env
+# Edit docker/.env: set POSTGRES_PASSWORD and matching DATABASE_URL password, plus BASE_URL=http://localhost:8000
+
+docker compose build
+docker compose up -d
+docker compose ps
+```
+
+## 6. EC2 Deployment Procedure
+
+### Step 1: Sync application and Docker files with Ansible
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.ini playbook.yml --tags deployment,verify
+```
+
+### Step 2: Create production `.env` securely on EC2 (one-time, never committed)
+SSH into EC2 and create `/opt/infrawatch/config/.env` (`chmod 600`), then re-run `--tags deployment` (or symlink) so `/opt/infrawatch/docker/.env` links to `/opt/infrawatch/config/.env`:
+
+```bash
+ssh -i /path/to/your-key.pem ubuntu@<EC2_PUBLIC_IP>
+cp /opt/infrawatch/docker/.env.example /opt/infrawatch/config/.env
+chmod 600 /opt/infrawatch/config/.env
+# Edit /opt/infrawatch/config/.env: set BASE_URL=http://<EC2_PUBLIC_IP>:8000, strong POSTGRES_PASSWORD, and matching DATABASE_URL
+ln -sf /opt/infrawatch/config/.env /opt/infrawatch/docker/.env
+```
+
+### Step 3: Manage the Stack on EC2 (Docker Compose v2)
+
+```bash
+cd /opt/infrawatch/docker
+
+# 1. Build images
+docker compose build
+
+# 2. Start services in detached mode (builds if needed)
+docker compose up -d --build
+
+# 3. View running containers
+docker compose ps
+
+# 4. Check container health status
+docker inspect --format='{{.Name}} -> {{.State.Health.Status}}' infrawatch-db infrawatch-api
+
+# 5. View logs
+docker compose logs -f api
+docker compose logs --tail=50 db
+
+# 6. Restart services
+docker compose restart
+
+# 7. Stop services (preserves postgres_data volume)
+docker compose down
+
+# 8. Rebuild and recreate after code changes
+docker compose up -d --build --force-recreate api
+
+# 9. Verify PostgreSQL connectivity from inside the db container
+docker compose exec db pg_isready -U infrawatch -d infrawatch
+docker compose exec db psql -U infrawatch -d infrawatch -c "\dt"
+```
+
+## 7. Testing API Endpoints
+
+```bash
+# On EC2 (or replace localhost with EC2 public IP if port 8000 is open to your IP)
+curl -s http://localhost:8000/health | jq
+
+curl -s -X POST http://localhost:8000/api/v1/urls \
+  -H "Content-Type: application/json" \
+  -d '{"original_url": "https://example.com/some/long/path"}' | jq
+
+curl -i http://localhost:8000/<short_code>
+
+curl -s "http://localhost:8000/api/v1/urls?limit=10&offset=0" | jq
+
+curl -s http://localhost:8000/metrics | head -n 30
+```
+
+## 8. Troubleshooting
+
+- **API container `unhealthy` or `Connection refused` to DB:** Inspect `docker compose logs db` and `docker compose logs api`; confirm `POSTGRES_PASSWORD` in `docker/.env` matches the password in `DATABASE_URL` (and if you changed `POSTGRES_PASSWORD` after initial DB creation, PostgreSQL keeps the password from initial volume creation).
+- **Cannot reach `http://<EC2_PUBLIC_IP>:8000` from your browser:** By default `enable_api_public_access = false` in `terraform/terraform.tfvars`, restricting port `8000` to `allowed_ssh_cidr`. Verify from EC2 (`curl http://localhost:8000/health`) or update `allowed_ssh_cidr` / `enable_api_public_access` in Terraform when appropriate.
+- **Permission error on `docker compose` on EC2:** Ensure you started a new SSH session after Ansible added `ubuntu` to the `docker` group.
