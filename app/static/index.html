@@ -6,17 +6,24 @@
   <title>InfraWatch · URL Shortener</title>
   <style>
     :root {
-      --bg: #0b1020;
-      --surface: #121a2f;
-      --surface-alt: #18233e;
-      --border: #263456;
-      --text: #eef2ff;
+      --bg: #070b12;
+      --bg-elevated: #0d1422;
+      --surface: rgba(17, 24, 39, 0.88);
+      --surface-solid: #111827;
+      --surface-alt: #1a2438;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-strong: rgba(52, 211, 153, 0.35);
+      --text: #f8fafc;
       --muted: #94a3b8;
-      --accent: #38bdf8;
-      --accent-hover: #0ea5e9;
+      --accent: #10b981;
+      --accent-bright: #34d399;
+      --accent-hover: #059669;
+      --link: #22d3ee;
+      --link-hover: #67e8f9;
       --ok: #22c55e;
-      --err: #ef4444;
-      --radius: 12px;
+      --err: #fb7185;
+      --radius: 14px;
+      --shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
     }
 
     * {
@@ -26,16 +33,22 @@
     body {
       margin: 0;
       font-family: Inter, ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      background: radial-gradient(circle at top, #15203b 0%, var(--bg) 55%);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(ellipse 80% 50% at 50% -15%, rgba(16, 185, 129, 0.18), transparent 65%),
+        radial-gradient(circle at 85% 15%, rgba(34, 211, 238, 0.12), transparent 40%),
+        linear-gradient(rgba(148, 163, 184, 0.04) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 36px 36px, 36px 36px;
       color: var(--text);
       min-height: 100vh;
       line-height: 1.5;
     }
 
     .container {
-      max-width: 960px;
+      max-width: 1000px;
       margin: 0 auto;
-      padding: 2rem 1.25rem 4rem;
+      padding: 2.25rem 1.25rem 4rem;
     }
 
     header {
@@ -43,26 +56,50 @@
       flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 1rem;
-      margin-bottom: 2rem;
+      gap: 1.25rem;
+      margin-bottom: 1.75rem;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 0.9rem;
+    }
+
+    .brand-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: grid;
+      place-items: center;
+      background: linear-gradient(135deg, rgba(16, 185, 129, 0.22), rgba(34, 211, 238, 0.18));
+      border: 1px solid rgba(52, 211, 153, 0.35);
+      color: var(--accent-bright);
+      box-shadow: 0 6px 20px rgba(16, 185, 129, 0.18);
+      flex-shrink: 0;
     }
 
     .brand h1 {
       margin: 0;
-      font-size: 1.6rem;
-      letter-spacing: -0.02em;
+      font-size: 1.55rem;
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      background: linear-gradient(90deg, #f8fafc 20%, #a7f3d0 65%, #67e8f9 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
     }
 
     .brand p {
-      margin: 0.2rem 0 0;
+      margin: 0.15rem 0 0;
       color: var(--muted);
-      font-size: 0.92rem;
+      font-size: 0.9rem;
     }
 
     .header-meta {
       display: flex;
       align-items: center;
-      gap: 0.75rem;
+      gap: 0.6rem;
       flex-wrap: wrap;
     }
 
@@ -70,18 +107,22 @@
       display: inline-flex;
       align-items: center;
       gap: 0.45rem;
-      padding: 0.4rem 0.75rem;
+      padding: 0.42rem 0.85rem;
       border-radius: 999px;
       background: var(--surface);
+      backdrop-filter: blur(10px);
       border: 1px solid var(--border);
       font-size: 0.82rem;
+      font-weight: 500;
       color: var(--muted);
       text-decoration: none;
+      transition: border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
     }
 
-    .pill:hover {
-      border-color: var(--accent);
+    a.pill:hover {
+      border-color: var(--accent-bright);
       color: var(--text);
+      transform: translateY(-1px);
     }
 
     .dot {
@@ -93,21 +134,76 @@
 
     .dot.ok {
       background: var(--ok);
-      box-shadow: 0 0 8px rgba(34, 197, 94, 0.7);
+      box-shadow: 0 0 10px rgba(34, 197, 94, 0.8);
     }
 
     .dot.err {
       background: var(--err);
-      box-shadow: 0 0 8px rgba(239, 68, 68, 0.7);
+      box-shadow: 0 0 10px rgba(251, 113, 133, 0.8);
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.9rem;
+      margin-bottom: 1.35rem;
+    }
+
+    .stat-card {
+      background: var(--surface);
+      backdrop-filter: blur(12px);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 1rem 1.2rem;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    }
+
+    .stat-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 600;
+    }
+
+    .stat-value {
+      margin-top: 0.35rem;
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .stat-value.ok {
+      color: var(--accent-bright);
+    }
+
+    .stat-value.err {
+      color: var(--err);
     }
 
     .card {
       background: var(--surface);
+      backdrop-filter: blur(14px);
       border: 1px solid var(--border);
       border-radius: var(--radius);
       padding: 1.5rem;
-      margin-bottom: 1.5rem;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+      margin-bottom: 1.35rem;
+      box-shadow: var(--shadow);
+    }
+
+    .card-title {
+      margin: 0 0 0.25rem;
+      font-size: 1.08rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .card-subtitle {
+      margin: 0 0 1rem;
+      font-size: 0.86rem;
+      color: var(--muted);
     }
 
     .shorten-form {
@@ -116,38 +212,61 @@
       flex-wrap: wrap;
     }
 
+    .input-wrap {
+      flex: 1 1 340px;
+      position: relative;
+      display: flex;
+      align-items: center;
+    }
+
+    .input-icon {
+      position: absolute;
+      left: 0.9rem;
+      color: var(--muted);
+      pointer-events: none;
+      display: inline-flex;
+    }
+
     .shorten-form input[type="url"] {
-      flex: 1 1 320px;
-      padding: 0.8rem 1rem;
-      border-radius: 8px;
+      width: 100%;
+      padding: 0.85rem 1rem 0.85rem 2.6rem;
+      border-radius: 10px;
       border: 1px solid var(--border);
-      background: var(--bg);
+      background: rgba(7, 11, 18, 0.85);
       color: var(--text);
-      font-size: 0.98rem;
+      font-size: 0.96rem;
       outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .shorten-form input[type="url"]::placeholder {
+      color: #64748b;
     }
 
     .shorten-form input[type="url"]:focus {
-      border-color: var(--accent);
+      border-color: var(--accent-bright);
+      box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
     }
 
     button {
       cursor: pointer;
       border: none;
-      border-radius: 8px;
-      padding: 0.75rem 1.25rem;
-      font-size: 0.95rem;
+      border-radius: 10px;
+      padding: 0.78rem 1.3rem;
+      font-size: 0.93rem;
       font-weight: 600;
-      transition: background 0.15s ease, opacity 0.15s ease;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease, opacity 0.15s ease;
     }
 
     .btn-primary {
-      background: var(--accent);
-      color: #061224;
+      background: linear-gradient(135deg, var(--accent) 0%, #0d9488 100%);
+      color: #031510;
+      box-shadow: 0 8px 20px rgba(16, 185, 129, 0.25);
     }
 
-    .btn-primary:hover {
-      background: var(--accent-hover);
+    .btn-primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, var(--accent-bright) 0%, #14b8a6 100%);
+      transform: translateY(-1px);
     }
 
     .btn-primary:disabled {
@@ -159,12 +278,20 @@
       background: var(--surface-alt);
       color: var(--text);
       border: 1px solid var(--border);
-      padding: 0.45rem 0.85rem;
+      padding: 0.45rem 0.88rem;
       font-size: 0.82rem;
+      border-radius: 8px;
     }
 
     .btn-secondary:hover:not(:disabled) {
-      border-color: var(--accent);
+      border-color: var(--accent-bright);
+      color: var(--accent-bright);
+    }
+
+    .btn-secondary.copied {
+      border-color: var(--accent-bright);
+      background: rgba(16, 185, 129, 0.16);
+      color: var(--accent-bright);
     }
 
     .btn-secondary:disabled {
@@ -174,8 +301,8 @@
 
     .feedback {
       margin-top: 1rem;
-      padding: 0.9rem 1rem;
-      border-radius: 8px;
+      padding: 0.9rem 1.05rem;
+      border-radius: 10px;
       font-size: 0.92rem;
       display: none;
     }
@@ -189,24 +316,25 @@
     }
 
     .feedback.success {
-      background: rgba(34, 197, 94, 0.1);
-      border: 1px solid rgba(34, 197, 94, 0.35);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.35);
     }
 
     .feedback.error {
-      background: rgba(239, 68, 68, 0.12);
-      border: 1px solid rgba(239, 68, 68, 0.4);
-      color: #fecaca;
+      background: rgba(251, 113, 133, 0.12);
+      border: 1px solid rgba(251, 113, 133, 0.4);
+      color: #fecdd3;
     }
 
     .short-result {
-      color: var(--accent);
+      color: var(--link);
       font-weight: 600;
       text-decoration: none;
       word-break: break-all;
     }
 
     .short-result:hover {
+      color: var(--link-hover);
       text-decoration: underline;
     }
 
@@ -221,7 +349,8 @@
 
     .table-header h2 {
       margin: 0;
-      font-size: 1.15rem;
+      font-size: 1.12rem;
+      font-weight: 600;
     }
 
     .table-wrap {
@@ -236,7 +365,7 @@
 
     th, td {
       text-align: left;
-      padding: 0.75rem 0.6rem;
+      padding: 0.82rem 0.65rem;
       border-bottom: 1px solid var(--border);
       vertical-align: middle;
     }
@@ -244,18 +373,42 @@
     th {
       color: var(--muted);
       font-weight: 600;
-      font-size: 0.8rem;
+      font-size: 0.76rem;
       text-transform: uppercase;
-      letter-spacing: 0.04em;
+      letter-spacing: 0.05em;
+    }
+
+    tbody tr {
+      transition: background 0.12s ease;
+    }
+
+    tbody tr:hover {
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    tbody tr:last-child td {
+      border-bottom: none;
     }
 
     td a {
-      color: var(--accent);
+      color: var(--link);
       text-decoration: none;
     }
 
     td a:hover {
+      color: var(--link-hover);
       text-decoration: underline;
+    }
+
+    .short-code-pill {
+      display: inline-block;
+      padding: 0.24rem 0.6rem;
+      border-radius: 7px;
+      background: rgba(34, 211, 238, 0.1);
+      border: 1px solid rgba(34, 211, 238, 0.24);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.84rem;
+      font-weight: 600;
     }
 
     .original-url {
@@ -267,23 +420,37 @@
       color: var(--muted);
     }
 
+    .original-url:hover {
+      color: var(--text);
+    }
+
     .clicks-badge {
       display: inline-block;
-      min-width: 2rem;
+      min-width: 2.1rem;
       text-align: center;
-      padding: 0.2rem 0.55rem;
+      padding: 0.22rem 0.6rem;
       border-radius: 999px;
-      background: var(--surface-alt);
-      border: 1px solid var(--border);
+      background: rgba(16, 185, 129, 0.12);
+      border: 1px solid rgba(52, 211, 153, 0.28);
+      color: var(--accent-bright);
       font-variant-numeric: tabular-nums;
       font-weight: 600;
+      font-size: 0.84rem;
+    }
+
+    .created-date {
+      color: var(--muted);
+      font-size: 0.84rem;
+      white-space: nowrap;
     }
 
     .pagination {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-top: 1rem;
+      margin-top: 1.1rem;
+      padding-top: 0.9rem;
+      border-top: 1px solid var(--border);
       gap: 0.75rem;
       flex-wrap: wrap;
       color: var(--muted);
@@ -297,8 +464,14 @@
 
     .empty-state {
       text-align: center;
-      padding: 2rem 1rem;
+      padding: 2.25rem 1rem;
       color: var(--muted);
+    }
+
+    @media (max-width: 680px) {
+      .stats-grid {
+        grid-template-columns: 1fr;
+      }
     }
   </style>
 </head>
@@ -306,8 +479,16 @@
   <div class="container">
     <header>
       <div class="brand">
-        <h1>InfraWatch</h1>
-        <p>Lightweight URL Shortener &amp; Monitoring Service</p>
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+        </div>
+        <div>
+          <h1>InfraWatch</h1>
+          <p>Fast URL Shortener &amp; Live Observability</p>
+        </div>
       </div>
       <div class="header-meta">
         <span id="health-pill" class="pill" title="PostgreSQL health status">
@@ -319,16 +500,42 @@
       </div>
     </header>
 
+    <section class="stats-grid" aria-label="Service summary">
+      <div class="stat-card">
+        <div class="stat-label">Total Short Links</div>
+        <div id="stat-total" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Clicks (Current Page)</div>
+        <div id="stat-clicks" class="stat-value">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label">Database Status</div>
+        <div id="stat-health" class="stat-value">Checking...</div>
+      </div>
+    </section>
+
     <section class="card">
+      <h2 class="card-title">Create Short Link</h2>
+      <p class="card-subtitle">Paste any HTTP or HTTPS destination URL to generate a trackable short code.</p>
       <form id="shorten-form" class="shorten-form">
-        <input
-          id="url-input"
-          type="url"
-          name="original_url"
-          placeholder="https://example.com/some/very/long/path"
-          required
-          autocomplete="off"
-        />
+        <div class="input-wrap">
+          <span class="input-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="2" y1="12" x2="22" y2="12"/>
+              <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
+            </svg>
+          </span>
+          <input
+            id="url-input"
+            type="url"
+            name="original_url"
+            placeholder="https://example.com/some/very/long/path"
+            required
+            autocomplete="off"
+          />
+        </div>
         <button id="submit-btn" class="btn-primary" type="submit">Shorten URL</button>
       </form>
       <div id="feedback-box" class="feedback" role="status" aria-live="polite"></div>
@@ -383,6 +590,9 @@
     const refreshBtn = document.getElementById("refresh-btn");
     const healthDot = document.getElementById("health-dot");
     const healthText = document.getElementById("health-text");
+    const statTotal = document.getElementById("stat-total");
+    const statClicks = document.getElementById("stat-clicks");
+    const statHealth = document.getElementById("stat-health");
 
     function copyText(text, buttonEl) {
       if (!navigator.clipboard) {
@@ -391,8 +601,10 @@
       navigator.clipboard.writeText(text).then(() => {
         const original = buttonEl.textContent;
         buttonEl.textContent = "Copied!";
+        buttonEl.classList.add("copied");
         setTimeout(() => {
           buttonEl.textContent = original;
+          buttonEl.classList.remove("copied");
         }, 1500);
       });
     }
@@ -441,13 +653,19 @@
         if (res.ok && data.status === "healthy") {
           healthDot.className = "dot ok";
           healthText.textContent = "Healthy · DB connected";
+          statHealth.className = "stat-value ok";
+          statHealth.textContent = "Connected";
         } else {
           healthDot.className = "dot err";
           healthText.textContent = "Unhealthy · DB disconnected";
+          statHealth.className = "stat-value err";
+          statHealth.textContent = "Disconnected";
         }
       } catch (_err) {
         healthDot.className = "dot err";
         healthText.textContent = "Health check unreachable";
+        statHealth.className = "stat-value err";
+        statHealth.textContent = "Unreachable";
       }
     }
 
@@ -467,6 +685,9 @@
         }
         const data = await res.json();
         totalItems = data.total;
+        statTotal.textContent = String(totalItems);
+        const pageClicks = data.items.reduce((sum, item) => sum + (item.click_count || 0), 0);
+        statClicks.textContent = String(pageClicks);
         urlsTbody.replaceChildren();
 
         if (data.items.length === 0) {
@@ -484,6 +705,7 @@
 
             const shortCell = document.createElement("td");
             const shortLink = document.createElement("a");
+            shortLink.className = "short-code-pill";
             shortLink.href = item.short_url;
             shortLink.target = "_blank";
             shortLink.rel = "noopener";
@@ -510,6 +732,7 @@
             clicksCell.appendChild(badge);
 
             const createdCell = document.createElement("td");
+            createdCell.className = "created-date";
             createdCell.textContent = formatDate(item.created_at);
 
             const actionCell = document.createElement("td");
