@@ -313,9 +313,280 @@ pytest
 
 ## Future DevOps Roadmap
 
-Phase 1 delivers the core FastAPI + PostgreSQL application and instrumentation. Subsequent phases will introduce:
+- **Phase 1 (Completed):** Core FastAPI URL Shortener, PostgreSQL persistence, Prometheus metrics, and `pytest` suite.
+- **Phase 2 (Completed):** AWS infrastructure provisioning with Terraform (VPC, subnet, IGW, security group, EC2, IAM).
+- **Phase 3:** Ansible server configuration and Docker/Docker Compose deployment.
+- **Phase 4:** Jenkins CI/CD automation.
+- **Phase 5:** Prometheus scraping & Grafana monitoring dashboards.
 
-- **Phase 2 – Containerization:** Docker & Docker Compose definitions for the API, PostgreSQL, Prometheus, and Grafana.
-- **Phase 3 – Infrastructure as Code:** Terraform modules to provision AWS EC2, networking, and security groups.
-- **Phase 4 – Configuration Management:** Ansible playbooks for automated EC2 server provisioning and service setup.
-- **Phase 5 – CI/CD & Dashboards:** Jenkins pipeline automation and Grafana dashboards visualizing InfraWatch Prometheus metrics.
+---
+
+# Phase 2: AWS Infrastructure Provisioning with Terraform
+
+Phase 2 provisions the AWS infrastructure that will host InfraWatch in subsequent phases.
+
+## 1. Phase 2 Architecture Overview
+
+```text
+Internet
+   │
+   ▼
+AWS Internet Gateway (infrawatch-dev-igw)
+   │
+   ▼
+Custom VPC (10.0.0.0/16) ── Public Route Table (0.0.0.0/0 -> IGW)
+   │
+   ▼
+Public Subnet (10.0.1.0/24, Auto-assign Public IP)
+   │
+   ▼
+Security Group (SSH:22 -> allowed_ssh_cidr, HTTP:80, HTTPS:443, API:8000 restricted)
+   │
+   ▼
+Ubuntu 24.04 LTS EC2 Instance (t3.small, 20 GB encrypted gp3 EBS, IMDSv2 required)
+   ├── IAM Instance Profile (least-privilege S3 policy only when s3_bucket_name is set)
+   └── Optional Elastic IP (disabled by default to control costs)
+```
+
+## 2. AWS Prerequisites
+
+- An active AWS account with permissions to create VPC, EC2, EBS, and IAM resources.
+- Avoid using the AWS root user for daily provisioning; use an IAM user or SSO role with appropriate privileges.
+
+## 3. Terraform Installation
+
+Install Terraform **v1.5.0+** using the official HashiCorp documentation:
+- Official guide: <https://developer.hashicorp.com/terraform/install>
+- **Arch Linux:** `sudo pacman -S terraform`
+- **Ubuntu / Debian:** Add the HashiCorp APT repository per the official guide and run `sudo apt install terraform`.
+
+Verify installation:
+```bash
+terraform version
+```
+
+## 4. AWS CLI Configuration
+
+Install AWS CLI v2 (<https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html>) and configure credentials locally (never commit credentials into the repository):
+
+```bash
+aws configure
+# Enter:
+#   AWS Access Key ID
+#   AWS Secret Access Key
+#   Default region name: ap-south-1
+#   Default output format: json
+
+aws sts get-caller-identity
+```
+
+## 5. EC2 Key Pair Requirements
+
+You must create (or already have) an EC2 Key Pair in your target AWS region (`ap-south-1` by default) **before** running `terraform apply`. Terraform references the key pair name (`key_name`) and does not generate or store private keys.
+
+- Create via AWS Console (**EC2 → Key Pairs → Create key pair**, `.pem` format) or AWS CLI:
+  ```bash
+  aws ec2 create-key-pair \
+    --key-name infrawatch-dev-key \
+    --region ap-south-1 \
+    --query 'KeyMaterial' \
+    --output text > ~/.ssh/infrawatch-dev-key.pem
+  chmod 400 ~/.ssh/infrawatch-dev-key.pem
+  ```
+
+## 6. Configure `terraform.tfvars`
+
+Create a local `terraform/terraform.tfvars` file from the example template (`terraform.tfvars` is gitignored):
+
+```bash
+cd terraform
+cp terraform.tfvars.example terraform.tfvars
+```
+
+Find your current public IPv4 address:
+```bash
+curl -s https://checkip.amazonaws.com
+```
+
+Update `terraform/terraform.tfvars` with your key pair name and `<YOUR_IP>/32` for `allowed_ssh_cidr` (`0.0.0.0/0` is rejected by validation).
+
+## 7. Initialize Terraform (`terraform init`)
+
+```bash
+cd terraform
+terraform init
+```
+
+## 8. Check Formatting (`terraform fmt -check`)
+
+```bash
+terraform fmt -check -recursive
+```
+
+## 9. Validate Configuration (`terraform validate`)
+
+```bash
+terraform validate
+```
+
+## 10. Preview Changes (`terraform plan`)
+
+```bash
+terraform plan
+```
+
+Review the planned resources carefully before applying.
+
+## 11. Provision Infrastructure (`terraform apply`)
+
+```bash
+terraform apply
+```
+
+Type `yes` when prompted after inspecting the execution plan.
+
+## 12. Inspect Outputs (`terraform output`)
+
+```bash
+terraform output
+# Retrieve raw values (useful for scripts / Ansible in Phase 3):
+terraform output -raw ec2_public_ip
+terraform output -raw ssh_connection_command
+```
+
+## 13. How to SSH into the EC2 Instance
+
+1. Ensure your private key permissions are restricted (`chmod 400 ~/.ssh/<your-key>.pem`).
+2. Ensure your current public IP matches `allowed_ssh_cidr` in `terraform.tfvars` (if your home IP changes, update `allowed_ssh_cidr` and re-run `terraform apply`).
+3. Connect using the `ubuntu` user (Ubuntu 24.04 AMI default) and the public IP from `terraform output`:
+   ```bash
+   ssh -i ~/.ssh/<your-key>.pem ubuntu@$(terraform output -raw ec2_public_ip)
+   ```
+   Or copy the command directly from `terraform output -raw ssh_connection_command`.
+
+## 14. Destroy Infrastructure (`terraform destroy`)
+
+When you are finished testing or want to stop incurring AWS charges:
+
+```bash
+cd terraform
+terraform destroy
+```
+
+## 15. Security & Cost Warnings
+
+- **State File Sensitivity (`terraform.tfstate`):** `terraform.tfstate` and `terraform.tfstate.backup` contain infrastructure metadata, resource IDs, IPs, and potentially sensitive configuration details. **Never commit `terraform.tfstate` or `terraform.tfvars` to Git** (both are listed in `.gitignore`).
+- **Network Exposure:** SSH (`22`) and FastAPI (`8000` by default) are restricted to `allowed_ssh_cidr`. Prometheus (`9090`), Node Exporter (`9100`), Grafana (`3000`), and Jenkins (`8080`) are intentionally not exposed publicly.
+- **Instance & Storage Security:** IMDSv2 (`http_tokens = "required"`) is enforced, the root `gp3` EBS volume is encrypted, and the EC2 IAM role has no `AdministratorAccess` or broad S3 permissions.
+- **Estimated AWS Charges (ap-south-1):**
+  - **EC2 (`t3.small`):** On-Demand hourly billing applies while the instance is running (approx. ~$0.02–$0.025/hr depending on region; `t2.micro` or `t3.micro` may qualify for Free Tier if your account is eligible).
+  - **EBS (`20 GB gp3`):** Charged monthly per GB-month even while the instance is stopped.
+  - **Public IPv4 Address:** AWS charges per hour for public IPv4 addresses (including assigned public IPs and Elastic IPs). Elastic IP is disabled by default (`enable_elastic_ip = false`), and NAT Gateway is avoided entirely.
+  - Always run `terraform destroy` when the environment is not in use.
+
+---
+
+# Phase 3: Ansible Server Configuration
+
+Phase 3 uses **Ansible** from your local Arch Linux machine to configure the Ubuntu 24.04 EC2 instance provisioned in Phase 2 so it is ready for Docker Compose application deployment in Phase 4.
+
+## 1. What Ansible Does
+
+Ansible connects over SSH using declarative YAML playbooks and roles to install packages, configure Docker Engine and Docker Compose, create deployment directories, and verify server readiness—without installing agents on the EC2 instance.
+
+### Controller vs. Managed Node
+- **Control Node (Controller):** Your local Arch Linux machine where `ansible` / `ansible-playbook` runs and reads Terraform outputs.
+- **Managed Node:** The Ubuntu 24.04 AWS EC2 instance (`ubuntu` user) configured remotely over SSH.
+
+## 2. Installing Ansible on Arch Linux
+
+Install Ansible globally with `pacman` (recommended) or inside the project's `.venv`:
+
+```bash
+sudo pacman -Syu --needed ansible ansible-lint
+```
+
+Verify installation:
+```bash
+ansible --version
+```
+
+## 3. SSH Key Permissions
+
+OpenSSH rejects private keys that are readable by other users. Ensure your `.pem` file has `0400` permissions:
+
+```bash
+chmod 400 /path/to/your-key.pem
+```
+
+## 4. Generating the Inventory from Terraform Outputs
+
+Use the helper script to read `ec2_public_ip` from Terraform (`terraform -chdir=terraform output -raw ec2_public_ip`) and generate `ansible/inventory/hosts.ini` (which is gitignored):
+
+```bash
+./ansible/scripts/generate_inventory.sh /path/to/your-key.pem
+```
+
+Or pass the key path via environment variable:
+```bash
+ANSIBLE_SSH_KEY_PATH=/path/to/your-key.pem ./ansible/scripts/generate_inventory.sh
+```
+
+The script validates that the EC2 public IP and private key file exist before writing `ansible/inventory/hosts.ini`, and never prints secret contents.
+
+## 5. Testing Connectivity (`ansible ping`)
+
+```bash
+cd ansible
+ansible all -i inventory/hosts.ini -m ping
+```
+
+Expected response: `"ping": "pong"`.
+
+## 6. Running the Playbook
+
+Execute all roles (`common`, `docker`, `deployment`) and verification checks (`verify`):
+
+```bash
+cd ansible
+ansible-playbook -i inventory/hosts.ini playbook.yml
+```
+
+### Running Specific Tags
+Run only a subset of roles/tasks using `--tags`:
+
+```bash
+# Base utilities, Git, Python 3, pip, and /opt/infrawatch
+ansible-playbook -i inventory/hosts.ini playbook.yml --tags common
+
+# Official Docker APT repo, Docker Engine, Compose plugin, and docker group
+ansible-playbook -i inventory/hosts.ini playbook.yml --tags docker
+
+# Deployment directories (/opt/infrawatch/{app,config,logs})
+ansible-playbook -i inventory/hosts.ini playbook.yml --tags deployment
+
+# Post-configuration verification checks only
+ansible-playbook -i inventory/hosts.ini playbook.yml --tags verify
+```
+
+## 7. Verifying Docker on EC2
+
+You can verify Docker and directory setup either via the playbook's `verify` tag or directly via Ansible ad-hoc commands:
+
+```bash
+cd ansible
+ansible ubuntu -i inventory/hosts.ini -m command -a "docker --version"
+ansible ubuntu -i inventory/hosts.ini -m command -a "docker compose version"
+```
+
+*(Note: After Ansible adds `ubuntu` to the `docker` group, any **new** SSH session picks up group membership so `docker ps` works without `sudo`.)*
+
+## 8. Idempotency
+
+All tasks in `common`, `docker`, and `deployment` are **idempotent**: running `ansible-playbook -i inventory/hosts.ini playbook.yml` multiple times converges the server to the same desired state without duplicating APT repositories, failing on existing directories, or making unnecessary changes (`changed=0` on subsequent runs).
+
+## 9. Troubleshooting SSH and Permissions
+
+- **`Connection timed out` on port 22:** Check your current public IP (`curl -s https://checkip.amazonaws.com`) against `allowed_ssh_cidr` in `terraform/terraform.tfvars`. If you are on a CGNAT/dynamic ISP (where IP rotates per connection), widen `allowed_ssh_cidr` to your `/24` range and run `terraform apply`.
+- **`UNPROTECTED PRIVATE KEY FILE` or `Permission denied`:** Run `chmod 400 /path/to/your-key.pem` and verify you passed the exact key matching `key_name` in `terraform/terraform.tfvars`.
+- **`Permission denied while trying to connect to the Docker daemon socket`:** Log out and open a fresh SSH session so the `docker` group membership takes effect.

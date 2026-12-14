@@ -1,0 +1,15 @@
+---
+- name: Create InfraWatch deployment directories
+  ansible.builtin.file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ infrawatch_user }}"
+    group: "{{ infrawatch_group }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - path: "{{ infrawatch_app_dir }}"
+      mode: "0755"
+    - path: "{{ infrawatch_config_dir }}"
+      mode: "0750"
+    - path: "{{ infrawatch_logs_dir }}"
+      mode: "0755"

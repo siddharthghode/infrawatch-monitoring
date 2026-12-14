@@ -1,0 +1,23 @@
+# Copy this file to terraform.tfvars and fill in your real values.
+# Never commit terraform.tfvars to version control.
+
+aws_region   = "ap-south-1"
+project_name = "infrawatch"
+environment  = "dev"
+
+# Existing EC2 key pair name in the target AWS region (required)
+key_name = "your-ec2-keypair-name"
+
+# Your current public IPv4 address in CIDR notation (required; 0.0.0.0/0 is rejected)
+# Tip: curl -s https://checkip.amazonaws.com
+allowed_ssh_cidr = "203.0.113.10/32"
+
+# Compute & storage
+instance_type    = "t3.small"
+root_volume_size = 20
+
+# Optional overrides
+# availability_zone        = "ap-south-1a"
+# s3_bucket_name           = "my-infrawatch-backups-bucket"
+enable_elastic_ip        = false
+enable_api_public_access = false

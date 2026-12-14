@@ -1,0 +1,78 @@
+---
+- name: Ensure APT keyrings directory exists
+  ansible.builtin.file:
+    path: /etc/apt/keyrings
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Download Docker official GPG key
+  ansible.builtin.get_url:
+    url: "{{ docker_gpg_key_url }}"
+    dest: "{{ docker_gpg_key_path }}"
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Set Docker Debian architecture
+  ansible.builtin.set_fact:
+    docker_deb_arch: >-
+      {{ 'arm64' if ansible_facts['architecture'] == 'aarch64' else 'amd64' }}
+
+- name: Configure Docker official APT repository
+  ansible.builtin.deb822_repository:
+    name: docker
+    types:
+      - deb
+    uris:
+      - "{{ docker_apt_repo_url }}"
+    suites:
+      - "{{ ansible_facts['distribution_release'] }}"
+    components:
+      - stable
+    architectures:
+      - "{{ docker_deb_arch }}"
+    signed_by: "{{ docker_gpg_key_path }}"
+    state: present
+  notify: Refresh APT cache
+
+- name: Flush handlers to update APT cache before installing Docker
+  ansible.builtin.meta: flush_handlers
+
+- name: Install Docker Engine, containerd, Buildx, and Compose plugin
+  ansible.builtin.apt:
+    name: "{{ docker_packages }}"
+    state: present
+
+- name: Ensure docker group exists
+  ansible.builtin.group:
+    name: docker
+    state: present
+
+- name: Enable and start containerd and Docker services
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - containerd
+    - docker
+
+- name: Add remote SSH user to docker group
+  ansible.builtin.user:
+    name: "{{ infrawatch_user }}"
+    groups: docker
+    append: true
+
+- name: Verify Docker Engine CLI works
+  ansible.builtin.command:
+    cmd: docker --version
+  register: docker_version_check
+  changed_when: false
+
+- name: Verify Docker Compose plugin works
+  ansible.builtin.command:
+    cmd: docker compose version
+  register: docker_compose_version_check
+  changed_when: false

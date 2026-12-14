@@ -6,3 +6,24 @@ __pycache__/
 venv/
 logs/
 .env
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+terraform.tfstate
+terraform.tfstate.*
+*.tfvars
+!terraform.tfvars.example
+crash.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Ansible & SSH keys
+*.pem
+*.key
+*.retry
+ansible/inventory/hosts.ini
+ansible/inventory/*.ini
+!ansible/inventory/*.example

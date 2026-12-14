@@ -1,0 +1,31 @@
+---
+infrawatch_user: ubuntu
+infrawatch_group: ubuntu
+
+infrawatch_base_dir: /opt/infrawatch
+infrawatch_app_dir: /opt/infrawatch/app
+infrawatch_config_dir: /opt/infrawatch/config
+infrawatch_logs_dir: /opt/infrawatch/logs
+
+common_packages:
+  - git
+  - python3
+  - python3-pip
+  - python3-venv
+  - curl
+  - wget
+  - unzip
+  - ca-certificates
+  - gnupg
+  - jq
+
+docker_gpg_key_url: https://download.docker.com/linux/ubuntu/gpg
+docker_gpg_key_path: /etc/apt/keyrings/docker.asc
+docker_apt_repo_url: https://download.docker.com/linux/ubuntu
+
+docker_packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin

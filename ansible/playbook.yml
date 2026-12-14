@@ -1,0 +1,74 @@
+---
+- name: Configure InfraWatch Ubuntu EC2 server for Docker deployment
+  hosts: ubuntu
+  become: true
+  gather_facts: true
+
+  roles:
+    - role: common
+      tags:
+        - common
+    - role: docker
+      tags:
+        - docker
+    - role: deployment
+      tags:
+        - deployment
+
+  post_tasks:
+    - name: Gather systemd service facts
+      ansible.builtin.service_facts:
+      tags:
+        - verify
+
+    - name: Verify Docker service is running
+      ansible.builtin.assert:
+        that:
+          - "'docker.service' in ansible_facts.services"
+          - "ansible_facts.services['docker.service'].state == 'running'"
+        fail_msg: "Docker service is not running."
+      tags:
+        - verify
+
+    - name: Check installed tool versions
+      ansible.builtin.command:
+        cmd: "{{ item }}"
+      loop:
+        - docker --version
+        - docker compose version
+        - git --version
+        - python3 --version
+      register: tool_versions
+      changed_when: false
+      tags:
+        - verify
+
+    - name: Stat InfraWatch deployment directories
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ infrawatch_base_dir }}"
+        - "{{ infrawatch_app_dir }}"
+        - "{{ infrawatch_config_dir }}"
+        - "{{ infrawatch_logs_dir }}"
+      register: dir_stats
+      tags:
+        - verify
+
+    - name: Assert all deployment directories exist
+      ansible.builtin.assert:
+        that:
+          - item.stat.exists
+          - item.stat.isdir
+        fail_msg: "Expected directory {{ item.item }} does not exist."
+      loop: "{{ dir_stats.results }}"
+      loop_control:
+        label: "{{ item.item }}"
+      tags:
+        - verify
+
+    - name: Display server readiness verification summary
+      ansible.builtin.debug:
+        msg: "{{ tool_versions.results | map(attribute='stdout') | list }}"
+      tags:
+        - verify
