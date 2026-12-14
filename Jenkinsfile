@@ -128,7 +128,7 @@ pipeline {
                     sh '''
                         set -euo pipefail
                         trap 'docker logout "${REGISTRY}" >/dev/null 2>&1 || true' EXIT
-                        printf '%s\n' "${REG_PASS}" | docker login "${REGISTRY}" -u "${REG_USER}" --password-stdin
+                        printf '%s\\n' "${REG_PASS}" | docker login "${REGISTRY}" -u "${REG_USER}" --password-stdin
                         docker push "${IMAGE_TAG}"
                         docker push "${IMAGE_LATEST}"
                     '''
@@ -157,7 +157,7 @@ pipeline {
 
                             SSH_OPTS="-o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=${SSH_KNOWN_HOSTS}"
 
-                            printf '%s\n' "${REG_PASS}" | ssh ${SSH_OPTS} "${REMOTE_USER}@${EC2_HOST}" \
+                            printf '%s\\n' "${REG_PASS}" | ssh ${SSH_OPTS} "${REMOTE_USER}@${EC2_HOST}" \
                                 "docker login '${REGISTRY}' -u '${REG_USER}' --password-stdin"
 
                             ssh ${SSH_OPTS} "${REMOTE_USER}@${EC2_HOST}" bash -s -- "${APP_DIR_REMOTE}" "${IMAGE_TAG}" <<'EOF'
@@ -180,7 +180,7 @@ cd "${APP_DIR}/docker"
 
 PREV_IMAGE="$(docker inspect --format='{{.Config.Image}}' infrawatch-api 2>/dev/null || true)"
 if [ -n "${PREV_IMAGE}" ] && [ "${PREV_IMAGE}" != "${NEW_IMAGE}" ]; then
-    printf '%s\n' "${PREV_IMAGE}" > "${PREV_FILE}"
+    printf '%s\\n' "${PREV_IMAGE}" > "${PREV_FILE}"
     chmod 600 "${PREV_FILE}"
 fi
 
@@ -191,7 +191,7 @@ with open(env_path, "r", encoding="utf-8") as f:
     lines = [line for line in f.read().splitlines() if not line.startswith("INFRAWATCH_IMAGE=")]
 lines.append(f"INFRAWATCH_IMAGE={new_image}")
 with open(env_path, "w", encoding="utf-8") as f:
-    f.write("\n".join(lines) + "\n")
+    f.write("\\n".join(lines) + "\\n")
 PY
 chmod 600 "${ENV_FILE}"
 ln -sf "${ENV_FILE}" "${APP_DIR}/docker/.env"
@@ -255,7 +255,7 @@ with open(env_path, "r", encoding="utf-8") as f:
     lines = [line for line in f.read().splitlines() if not line.startswith("INFRAWATCH_IMAGE=")]
 lines.append(f"INFRAWATCH_IMAGE={prev_image}")
 with open(env_path, "w", encoding="utf-8") as f:
-    f.write("\n".join(lines) + "\n")
+    f.write("\\n".join(lines) + "\\n")
 PY
         chmod 600 "${ENV_FILE}"
         docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build --no-deps api
