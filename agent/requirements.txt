@@ -1,4 +1,0 @@
-# InfraWatch Monitoring Agent uses Python 3.10+ standard library only at runtime
-# so it runs reliably with zero third-party dependency conflicts across Linux hosts.
-# Optional development/test tooling:
-# pytest>=8.0.0
